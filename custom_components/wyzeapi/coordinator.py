@@ -8,11 +8,29 @@ from bleak import BleakClient
 from bleak.exc import BleakCharacteristicNotFoundError
 from bleak_retry_connector import establish_connection
 
+import aiohttp
 from homeassistant.components import bluetooth
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError, PlatformNotReady
+from homeassistant.exceptions import (
+    ConfigEntryAuthFailed,
+    HomeAssistantError,
+    PlatformNotReady,
+)
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from wyzeapy.exceptions import (
+    AccessTokenError,
+    LoginError,
+    RateLimitError,
+    RefreshTokenError,
+    UnknownApiError,
+)
 from wyzeapy.services.lock_service import LockService, Lock
+from wyzeapy.services.thermostat_service import (
+    RoomSensor,
+    Thermostat,
+    ThermostatService,
+)
 
 from .const import YDBLE_LOCK_STATE_UUID, YDBLE_UART_RX_UUID, YDBLE_UART_TX_UUID
 from .token_manager import token_exception_handler
@@ -206,3 +224,50 @@ class WyzeLockBoltCoordinator(DataUpdateCoordinator):
             await self._bleak_client.disconnect()
         self._current_command = None
         self.async_update_listeners()
+
+
+class WyzeRoomSensorsCoordinator(DataUpdateCoordinator):
+    """Polls a single Wyze thermostat for its paired room sensors.
+
+    Per-thermostat coordinator so we make ONE round-trip per thermostat
+    per cycle, not one per sensor. Entities read sensors from
+    coordinator.data[sensor_mac] -> RoomSensor.
+    """
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        config_entry: ConfigEntry,
+        thermostat_service: ThermostatService,
+        thermostat: Thermostat,
+    ) -> None:
+        super().__init__(
+            hass,
+            _LOGGER,
+            config_entry=config_entry,
+            name=f"Wyze Room Sensors ({thermostat.nickname})",
+            update_interval=timedelta(seconds=60),
+        )
+        self._thermostat_service = thermostat_service
+        self._thermostat = thermostat
+
+    async def _async_update_data(self) -> Dict[str, RoomSensor]:
+        try:
+            sensors = await self._thermostat_service.get_room_sensors(self._thermostat)
+        except (RefreshTokenError, LoginError) as err:
+            # Refresh token rejected: wyzeapy latches this and won't call Wyze
+            # again, so let Home Assistant start reauth instead of retrying.
+            raise ConfigEntryAuthFailed(
+                "Wyze rejected the login, please re-login."
+            ) from err
+        except (
+            AccessTokenError,
+            RateLimitError,
+            UnknownApiError,
+            aiohttp.ClientError,
+            TimeoutError,
+        ) as err:
+            raise UpdateFailed(
+                f"Error fetching room sensors for {self._thermostat.nickname}: {err}"
+            ) from err
+        return {s.mac: s for s in sensors}
