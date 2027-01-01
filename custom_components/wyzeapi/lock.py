@@ -25,6 +25,7 @@ from homeassistant.exceptions import HomeAssistantError
 from .const import CONF_CLIENT, DOMAIN, LOCK_UPDATED
 from .coordinator import WyzeLockBoltCoordinator
 from .token_manager import token_exception_handler
+from .poll_budget import poll_interval
 
 _LOGGER = logging.getLogger(__name__)
 ATTRIBUTION = "Data provided by Wyze"
@@ -209,7 +210,9 @@ class WyzeLock(homeassistant.components.lock.LockEntity, ABC):
     async def async_added_to_hass(self) -> None:
         """Subscribe to update events."""
         self._lock.callback_function = self.async_update_callback
-        self._lock_service.register_updater(self._lock, 10)
+        self._lock_service.register_updater(
+            self._lock, poll_interval(self.hass, "lock", self._lock.mac)
+        )
         await self._lock_service.start_update_manager()
         return await super().async_added_to_hass()
 

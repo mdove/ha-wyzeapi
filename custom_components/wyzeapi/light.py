@@ -40,6 +40,7 @@ from .const import (
     LIGHT_UPDATED,
 )
 from .token_manager import token_exception_handler
+from .poll_budget import poll_interval
 
 _LOGGER = logging.getLogger(__name__)
 ATTRIBUTION = "Data provided by Wyze"
@@ -393,7 +394,9 @@ class WyzeLight(LightEntity):
     async def async_added_to_hass(self) -> None:
         """Subscribe to update events."""
         self._bulb.callback_function = self.async_update_callback
-        self._bulb_service.register_updater(self._bulb, 30)
+        self._bulb_service.register_updater(
+            self._bulb, poll_interval(self.hass, "light", self._bulb.mac)
+        )
         await self._bulb_service.start_update_manager()
         return await super().async_added_to_hass()
 

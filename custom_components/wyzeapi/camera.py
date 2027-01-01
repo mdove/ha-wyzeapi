@@ -20,8 +20,10 @@ from homeassistant.components.camera.webrtc import (
     WebRTCAnswer,
     WebRTCCandidate,
 )
+from aiohttp import ClientError
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.event import async_track_time_interval
@@ -45,6 +47,13 @@ _WEBRTC_REFRESH_INTERVAL = timedelta(seconds=60)
 _WEBRTC_CONFIG_MAX_AGE = 180
 _WEBRTC_REFRESH_AFTER = 120
 _WEBRTC_KEEP_WARM = 600
+
+# Still image: the JPEG of the camera's newest event, from the event list
+# wyzeapy already caches. The image itself comes from the event's file URL
+# (a storage/CDN link, not the Wyze API) and only when HA asks for it.
+_THUMBNAIL_TIMEOUT = 10  # seconds
+_THUMBNAIL_RETRY_AFTER = 300  # seconds before retrying an event that failed
+_JPEG_MAGIC = b"\xff\xd8\xff"
 
 
 @token_exception_handler
@@ -124,6 +133,10 @@ class WyzeCamera(CameraEntity):
         self._last_viewed_at: float | None = None
         self._config_lock = asyncio.Lock()
         self._config_task: asyncio.Task | None = None
+        self._thumbnail_lock = asyncio.Lock()
+        self._thumbnail_event_id: str | None = None
+        self._thumbnail: bytes | None = None
+        self._thumbnail_failed: tuple[str, float] | None = None
 
     async def config_fetch(self) -> dict:
         """Refresh the cache atomically; a failed fetch must not renew its age."""
@@ -257,9 +270,58 @@ class WyzeCamera(CameraEntity):
     async def async_camera_image(
         self, width: int | None = None, height: int | None = None
     ) -> bytes | None:
-        """Return bytes of camera image.
-        Currently not implemented"""
-        return None
+        """Return the JPEG thumbnail of this camera's most recent event.
+
+        The event comes from wyzeapy's shared event cache, so this never calls
+        the Wyze API. The image is downloaded once per event id and kept, so
+        dashboard refreshes cost nothing until a newer event arrives. Returns
+        None when the camera has no known event with an image.
+        """
+        event = self._camera_service.cached_latest_event(self._camera)
+        if event is None:
+            return self._thumbnail
+        event_id = str(getattr(event, "event_id", None) or event.event_ts)
+        async with self._thumbnail_lock:
+            if event_id == self._thumbnail_event_id:
+                return self._thumbnail
+            if (
+                self._thumbnail_failed is not None
+                and self._thumbnail_failed[0] == event_id
+                and monotonic() - self._thumbnail_failed[1] < _THUMBNAIL_RETRY_AFTER
+            ):
+                return self._thumbnail
+            url = self._camera_service.event_thumbnail_url(event)
+            image = await self._async_fetch_thumbnail(url) if url else None
+            if image is None:
+                self._thumbnail_failed = (event_id, monotonic())
+                return self._thumbnail  # the previous event's image, if any
+            self._thumbnail_event_id = event_id
+            self._thumbnail = image
+            self._thumbnail_failed = None
+            return image
+
+    async def _async_fetch_thumbnail(self, url: str) -> bytes | None:
+        """Download an event image; None unless it is a JPEG."""
+        session = async_get_clientsession(self.hass)
+        try:
+            async with asyncio.timeout(_THUMBNAIL_TIMEOUT):
+                async with session.get(url) as response:
+                    if response.status != 200:
+                        _LOGGER.debug(
+                            "Event image for %s returned HTTP %s",
+                            self._camera.nickname,
+                            response.status,
+                        )
+                        return None
+                    data = await response.read()
+        except (ClientError, TimeoutError) as err:
+            _LOGGER.debug("Event image for %s failed: %r", self._camera.nickname, err)
+            return None
+        if not data.startswith(_JPEG_MAGIC):
+            # Possibly an encrypted image; we cannot show it.
+            _LOGGER.debug("Event image for %s is not a JPEG", self._camera.nickname)
+            return None
+        return data
 
     def _async_get_webrtc_client_configuration(self) -> WebRTCClientConfiguration:
         """Return the WebRTC client configuration for this camera, including ICE servers."""

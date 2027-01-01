@@ -45,6 +45,7 @@ from .const import (
     WYZE_NOTIFICATION_TOGGLE,
 )
 from .token_manager import token_exception_handler
+from .poll_budget import poll_interval
 
 _LOGGER = logging.getLogger(__name__)
 ATTRIBUTION = "Data provided by Wyze"
@@ -486,7 +487,10 @@ class WyzeSwitch(SwitchEntity):
     async def async_added_to_hass(self) -> None:
         """Subscribe to update events."""
         self._device.callback_function = self.async_update_callback
-        self._service.register_updater(self._device, 30)
+        tier = "camera" if isinstance(self._device, Camera) else "switch"
+        self._service.register_updater(
+            self._device, poll_interval(self.hass, tier, self._device.mac)
+        )
         await self._service.start_update_manager()
         return await super().async_added_to_hass()
 

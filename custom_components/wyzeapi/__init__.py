@@ -29,6 +29,7 @@ from .const import (
     API_KEY,
 )
 from .coordinator import WyzeLockBoltCoordinator
+from .poll_budget import POLL_OPTION_KEYS, PollSettings, apply_poll_settings
 from .token_manager import TokenManager
 
 PLATFORMS = [
@@ -164,7 +165,14 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
             BULB_LOCAL_CONTROL, DEFAULT_LOCAL_CONTROL
         )
     }
+    # Keep any polling options (see poll_budget.py) instead of wiping them.
+    for key in POLL_OPTION_KEYS:
+        if key in config_entry.options:
+            options_dict[key] = config_entry.options[key]
     hass.config_entries.async_update_entry(config_entry, options=options_dict)
+
+    # Before the platforms register their updaters, so they see the tiers.
+    apply_poll_settings(hass, PollSettings.from_options(config_entry.options))
 
     await hass.config_entries.async_forward_entry_setups(config_entry, PLATFORMS)
 

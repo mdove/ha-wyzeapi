@@ -39,6 +39,7 @@ from wyzeapy.services.thermostat_service import (
 from .token_manager import token_exception_handler
 
 from .const import DOMAIN, CONF_CLIENT
+from .poll_budget import poll_interval
 
 _LOGGER = logging.getLogger(__name__)
 ATTRIBUTION = "Data provided by Wyze"
@@ -426,7 +427,10 @@ class WyzeThermostat(ClimateEntity):
     async def async_added_to_hass(self) -> None:
         """Subscribe to update events."""
         self._thermostat.callback_function = self.async_update_callback
-        self._thermostat_service.register_updater(self._thermostat, 30)
+        self._thermostat_service.register_updater(
+            self._thermostat,
+            poll_interval(self.hass, "thermostat", self._thermostat.mac),
+        )
         await self._thermostat_service.start_update_manager()
         return await super().async_added_to_hass()
 

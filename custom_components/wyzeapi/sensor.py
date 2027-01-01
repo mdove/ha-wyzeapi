@@ -49,6 +49,7 @@ from .const import (
 )
 from .coordinator import WyzeRoomSensorsCoordinator
 from .token_manager import token_exception_handler
+from .poll_budget import poll_interval
 
 _LOGGER = logging.getLogger(__name__)
 ATTRIBUTION = "Data provided by Wyze"
@@ -130,7 +131,11 @@ async def async_setup_entry(
     thermostat_service = await client.thermostat_service
     for thermostat in await thermostat_service.get_thermostats():
         coordinator = WyzeRoomSensorsCoordinator(
-            hass, config_entry, thermostat_service, thermostat
+            hass,
+            config_entry,
+            thermostat_service,
+            thermostat,
+            poll_interval(hass, "room_sensor", thermostat.mac),
         )
         await coordinator.async_refresh()
         if not coordinator.last_update_success:
@@ -457,8 +462,8 @@ class WyzePlugEnergySensor(RestoreSensor):
             self._attr_native_value = 0
         self._switch.callback_function = self.async_update_callback
         self._switch_usage_service.register_updater(
-            self._switch, 120
-        )  # Every 2 minutes seems to work fine, probably could be longer
+            self._switch, poll_interval(self.hass, "plug_energy", self._switch.mac)
+        )
         await self._switch_usage_service.start_update_manager()
 
         self.async_on_remove(
@@ -589,7 +594,9 @@ class WyzeIrrigationBaseSensor(SensorEntity):
     async def async_added_to_hass(self) -> None:
         """Subscribe to updates."""
         self._device.callback_function = self.async_update_callback
-        self._irrigation_service.register_updater(self._device, 30)
+        self._irrigation_service.register_updater(
+            self._device, poll_interval(self.hass, "irrigation", self._device.mac)
+        )
         await self._irrigation_service.start_update_manager()
         return await super().async_added_to_hass()
 

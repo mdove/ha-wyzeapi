@@ -48,8 +48,12 @@ class _FakeCoordinator:
     """Stands in for WyzeRoomSensorsCoordinator during platform setup."""
 
     result: dict | None = None
+    last_interval: int | None = None
 
-    def __init__(self, hass, config_entry, thermostat_service, thermostat):
+    def __init__(
+        self, hass, config_entry, thermostat_service, thermostat, interval_seconds=None
+    ):
+        _FakeCoordinator.last_interval = interval_seconds
         self.data = None
         self.last_update_success = False
 
@@ -106,6 +110,13 @@ async def test_setup_creates_three_entities_per_room_sensor(monkeypatch) -> None
     info = temp.device_info
     assert info["name"] == "Room S1"
     assert info["identifiers"] == {(DOMAIN, "S1")}
+
+
+@pytest.mark.asyncio
+async def test_room_sensors_poll_at_their_tier(monkeypatch) -> None:
+    # One call per thermostat every 120 s (was 60 s); see poll_budget.POLL_TIERS.
+    await _setup(monkeypatch, {"S1": _room_sensor("S1")})
+    assert _FakeCoordinator.last_interval == 120
 
 
 @pytest.mark.asyncio

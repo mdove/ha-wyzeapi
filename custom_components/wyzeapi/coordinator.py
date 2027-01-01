@@ -33,6 +33,7 @@ from wyzeapy.services.thermostat_service import (
 )
 
 from .const import YDBLE_LOCK_STATE_UUID, YDBLE_UART_RX_UUID, YDBLE_UART_TX_UUID
+from .poll_budget import POLL_TIERS
 from .token_manager import token_exception_handler
 from .ydble_utils import (
     decrypt_ecb,
@@ -240,13 +241,16 @@ class WyzeRoomSensorsCoordinator(DataUpdateCoordinator):
         config_entry: ConfigEntry,
         thermostat_service: ThermostatService,
         thermostat: Thermostat,
+        interval_seconds: int | None = None,
     ) -> None:
+        if interval_seconds is None:
+            interval_seconds = POLL_TIERS["room_sensor"]
         super().__init__(
             hass,
             _LOGGER,
             config_entry=config_entry,
             name=f"Wyze Room Sensors ({thermostat.nickname})",
-            update_interval=timedelta(seconds=60),
+            update_interval=timedelta(seconds=interval_seconds),
         )
         self._thermostat_service = thermostat_service
         self._thermostat = thermostat

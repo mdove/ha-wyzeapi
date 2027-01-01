@@ -26,6 +26,7 @@ from homeassistant.util.percentage import (
 
 from .const import AIR_PURIFIER_UPDATED, CONF_CLIENT, DOMAIN
 from .token_manager import token_exception_handler
+from .poll_budget import poll_interval
 
 _LOGGER = logging.getLogger(__name__)
 ATTRIBUTION = "Data provided by Wyze"
@@ -256,7 +257,10 @@ class WyzeAirPurifierFan(FanEntity):
     async def async_added_to_hass(self) -> None:
         """Subscribe to update events."""
         self._air_purifier.callback_function = self.async_update_callback
-        self._air_purifier_service.register_updater(self._air_purifier, 30)
+        self._air_purifier_service.register_updater(
+            self._air_purifier,
+            poll_interval(self.hass, "air_purifier", self._air_purifier.mac),
+        )
         await self._air_purifier_service.start_update_manager()
         return await super().async_added_to_hass()
 
