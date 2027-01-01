@@ -271,3 +271,16 @@ async def test_fetch_thumbnail_only_returns_jpeg(
         await WyzeCamera._async_fetch_thumbnail(entity, "https://cdn.example/x.jpg")
         == expected
     )
+
+
+def test_thumbnail_request_sends_app_user_agent():
+    """Wyze's image host returns 401 to aiohttp's default User-Agent."""
+    from custom_components.wyzeapi import camera as cam_mod
+
+    ua = cam_mod._THUMBNAIL_HEADERS["User-Agent"]
+    assert "aiohttp" not in ua.lower() and "python" not in ua.lower()
+    assert "homeassistant" not in ua.lower()
+    import inspect
+
+    src = inspect.getsource(cam_mod.WyzeCamera._async_fetch_thumbnail)
+    assert "headers=_THUMBNAIL_HEADERS" in src

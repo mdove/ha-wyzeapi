@@ -54,6 +54,10 @@ _WEBRTC_KEEP_WARM = 600
 _THUMBNAIL_TIMEOUT = 10  # seconds
 _THUMBNAIL_RETRY_AFTER = 300  # seconds before retrying an event that failed
 _JPEG_MAGIC = b"\xff\xd8\xff"
+# Wyze's event-image host (prod-sight-safe-auth.wyze.com) answers 401 to the
+# default aiohttp / Home Assistant User-Agent and 200 to an app-like one; the
+# signed URL needs no other credential (tested 2027-01-01).
+_THUMBNAIL_HEADERS = {"User-Agent": "Wyze/2.50.0 (iPhone; iOS 17.0)"}
 
 
 @token_exception_handler
@@ -305,7 +309,7 @@ class WyzeCamera(CameraEntity):
         session = async_get_clientsession(self.hass)
         try:
             async with asyncio.timeout(_THUMBNAIL_TIMEOUT):
-                async with session.get(url) as response:
+                async with session.get(url, headers=_THUMBNAIL_HEADERS) as response:
                     if response.status != 200:
                         _LOGGER.debug(
                             "Event image for %s returned HTTP %s",
